@@ -1,0 +1,44 @@
+// ==================== 默认样式重置 ====================
+// 清除所有元素内外边距
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+// 清除列表默认样式
+ul,
+ol {
+  list-style: none;
+}
+
+// 统一 a 标签样式
+a {
+  color: inherit;
+  text-decoration: none;
+  font-family: inherit;
+
+  &:hover {
+    color: inherit;
+  }
+}
+
+// 统一表单元素字体样式
+input,
+textarea,
+select,
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  outline: none;
+  border: none;
+  background: none;
+}
+
+// 图片自适应
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}

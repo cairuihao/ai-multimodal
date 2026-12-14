@@ -1,0 +1,258 @@
+// Prisma Schema：多模态 AI 项目数据模型
+// 命名约定：模型字段用 camelCase，数据库列统一 snake_case（@map / @@map）
+// 时间字段统一使用 BIGINT 毫秒时间戳（Prisma 中为 BigInt，返回前需转换为 Number）
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+/// 会话类型：chat 聊天 / note 笔记 / image 图像
+enum SessionType {
+  chat
+  note
+  image
+}
+
+/// 用户表
+model User {
+  /// 业务主键，CUID 生成，对外统一使用该字段
+  userId        String   @id @default(cuid()) @map("user_id") @db.VarChar(30)
+  /// 登录名，唯一
+  username      String   @unique @db.VarChar(50)
+  /// 密码哈希值（bcrypt），禁止存明文
+  password      String   @db.VarChar(100)
+  /// 邮箱，唯一（可为空）
+  email         String?  @unique @db.VarChar(100)
+  /// 角色：user / admin
+  role          String   @default("user") @db.VarChar(20)
+  /// 头像访问地址
+  avatar        String?  @db.VarChar(255)
+  /// 注册时间戳（毫秒）
+  createdTime   BigInt   @map("created_time")
+  /// 最后登录时间戳（毫秒），从未登录为 null
+  lastLoginTime BigInt?  @map("last_login_time")
+  /// 累计登录次数
+  loginCount    Int      @default(0) @map("login_count")
+  /// 账号状态：active / disabled
+  status        String   @default("active") @db.VarChar(20)
+  /// 用户偏好（主题、语言等 JSON 配置）
+  preferences   Json?
+  /// 软删除标记：0 正常，1 已删除
+  deletedAt     Int      @default(0) @map("deleted_at")
+
+  sessions    Session[]
+  chatData    ChatData[]
+  promptTypes PromptType[]
+  prompts     MyPrompt[]
+  notes       Note[]
+  imageGenerations ImageGeneration[]
+
+  // username / email 的唯一约束已自带索引，此处只补充高频过滤字段
+  @@index([status])
+  @@index([deletedAt])
+  @@index([createdTime])
+  @@map("users")
+}
+
+/// 会话主题表：一个用户可有多个聊天 / 笔记 / 图像会话
+model Session {
+  /// 自增主键（内部使用）
+  id          Int         @id @default(autoincrement())
+  /// 所属用户（外键 users.user_id）
+  userId      String      @map("user_id") @db.VarChar(30)
+  /// 会话业务标识，唯一
+  sessionId   String      @unique @map("session_id") @db.VarChar(50)
+  /// 会话名称
+  name        String      @db.VarChar(255)
+  /// 使用的 AI 模型
+  model       String      @default("doubao-seed-1-6-flash") @db.VarChar(100)
+  /// 会话类型：chat / note / image
+  sessionType SessionType @map("session_type")
+  /// 创建时间戳（毫秒）
+  createTime  BigInt      @map("create_time")
+
+  user     User       @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  chatData ChatData[]
+  notes    Note[]
+  imageGenerations ImageGeneration[]
+
+  @@index([userId])
+  @@index([sessionType])
+  // 列表页最常见的组合条件：某用户 + 某类型
+  @@index([userId, sessionType])
+  @@index([createTime])
+  @@map("sessions")
+}
+
+/// 聊天数据表：保存用户提问与 AI 回复
+model ChatData {
+  /// 自增主键
+  id             Int     @id @default(autoincrement())
+  /// 所属用户（外键 users.user_id）
+  userId         String  @map("user_id") @db.VarChar(30)
+  /// 所属会话（外键 sessions.session_id）
+  sessionId      String  @map("session_id") @db.VarChar(50)
+  /// 用户请求文本
+  requestText    String  @map("request_text") @db.MediumText
+  /// AI 响应文本
+  responseText   String  @map("response_text") @db.MediumText
+  /// 深度思考文本（仅深度思考模式有值，快速模式为 null）
+  thinkText      String? @map("think_text") @db.MediumText
+  /// 生成该回复使用的模型
+  model          String? @db.VarChar(100)
+  /// AI 响应唯一标识，收藏时作为 chat_id 使用
+  responseId     String? @unique @map("response_id") @db.VarChar(100)
+  /// 是否收藏：0 未收藏，1 已收藏
+  isCollect      Boolean @default(false) @map("is_collect")
+  /// 收藏时间戳（毫秒）
+  collectionTime BigInt? @map("collection_time")
+  /// 收藏批次 ID（UUID），同一次批量收藏共用
+  collectBatchId String? @map("collect_batch_id") @db.VarChar(36)
+  /// 消息发送时间戳（毫秒）
+  createTime     BigInt  @map("create_time")
+
+  user    User    @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [sessionId], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@index([createTime])
+  // 会话内按时间翻页
+  @@index([sessionId, createTime])
+  // 收藏列表查询：按用户 + 收藏状态 + 收藏时间排序
+  @@index([userId, isCollect, collectionTime])
+  @@map("chat_data")
+}
+
+/// 提示词类型表
+model PromptType {
+  /// 自增主键
+  id           Int     @id @default(autoincrement())
+  /// 所属用户（外键 users.user_id）
+  userId       String  @map("user_id") @db.VarChar(30)
+  /// 分类名称
+  typeName     String  @map("type_name") @db.VarChar(255)
+  /// 分类业务标识，CUID 生成，唯一
+  promptTypeId String  @unique @default(cuid()) @map("prompt_type_id") @db.VarChar(255)
+  /// 创建时间戳（毫秒）
+  createTime   BigInt? @map("create_time")
+
+  user    User       @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  prompts MyPrompt[]
+
+  // 同一用户下分类名不允许重复
+  @@unique([userId, typeName])
+  @@index([userId])
+  @@map("prompt_type")
+}
+
+/// 我的提示词表：用户自定义的提示词分类
+model MyPrompt {
+  /// 自增主键
+  id           Int     @id @default(autoincrement())
+  /// 所属用户（外键 users.user_id）
+  userId       String  @map("user_id") @db.VarChar(30)
+  /// 所属分类（外键 prompt_type.prompt_type_id）
+  promptTypeId String  @map("prompt_type_id") @db.VarChar(255)
+  /// 提示词业务标识，唯一
+  promptId     String  @unique @map("prompt_id") @db.VarChar(255)
+  /// 标题
+  title        String  @db.Text
+  /// 提示词核心内容
+  prompt       String  @db.Text
+  /// 创建时间戳（毫秒）
+  createTime   BigInt  @map("create_time")
+  /// 更新时间戳（毫秒），更新标题 / 正文时刷新
+  updatedTime  BigInt? @map("update_time")
+  /// 使用次数
+  usageCount   Int     @default(0) @map("usage_count")
+  /// 最后使用时间戳（毫秒）
+  lastUsedTime BigInt? @map("last_used_time")
+
+  user       User       @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  promptType PromptType @relation(fields: [promptTypeId], references: [promptTypeId], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([promptTypeId])
+  @@index([createTime])
+  @@map("my_prompt")
+}
+
+/// 笔记表：与 note 类型会话关联
+model Note {
+  /// 自增主键
+  id          Int     @id @default(autoincrement())
+  /// 所属用户（外键 users.user_id）
+  userId      String  @map("user_id") @db.VarChar(30)
+  /// 笔记业务标识，CUID 生成，唯一
+  noteId      String  @unique @default(cuid()) @map("note_id") @db.VarChar(255)
+  /// 笔记标题
+  title       String  @db.VarChar(255)
+  /// 笔记内容，可为空
+  content     String? @db.LongText
+  /// 关联会话（外键 sessions.session_id）
+  sessionId   String  @map("session_id") @db.VarChar(50)
+  /// 创建时间戳（毫秒）
+  createdTime BigInt  @map("created_time")
+  /// 更新时间戳（毫秒）
+  updatedTime BigInt  @map("updated_time")
+  /// 软删除标记：0 正常，1 已删除
+  isDeleted   Int     @default(0) @map("is_deleted")
+
+  user    User    @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [sessionId], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@index([isDeleted])
+  @@index([userId, isDeleted])
+  @@map("notes")
+}
+
+/// 图像生成记录表：存储 AI 画室用户的文生图结果
+model ImageGeneration {
+  /// 自增主键
+  id           Int      @id @default(autoincrement())
+  /// 所属用户（外键 users.user_id）
+  userId       String   @map("user_id") @db.VarChar(30)
+  /// 关联会话（外键 sessions.session_id）
+  sessionId    String   @map("session_id") @db.VarChar(50)
+  /// 图像生成批次 / 任务 ID，唯一
+  generationId String   @unique @map("generation_id") @db.VarChar(100)
+  /// 生成提示词
+  prompt       String   @db.Text
+  /// 生成图片数量
+  imageNum     Int      @default(1) @map("image_num")
+  /// 图像尺寸，如 1024x1024
+  size         String   @db.VarChar(50)
+  /// 图片 URL 数组（JSON）
+  imageUrl     Json?    @map("image_url")
+  /// 风格
+  style        String?  @db.VarChar(50)
+  /// 使用的模型
+  model        String?  @db.VarChar(100)
+  /// 是否收藏：1 已收藏 / 0 未收藏（由 collect_indexes 是否为空同步维护）
+  isCollect    Int      @default(0) @map("is_collect")
+  /// 已收藏图片的下标数组（JSON，按 image_url 顺序，支持单张收藏）
+  collectIndexes Json?  @map("collect_indexes")
+  /// 创建时间戳（毫秒）
+  createdTime  BigInt   @default(1700000000000) @map("created_time")
+  /// 创建时间
+  createdAt    DateTime @default(now()) @map("created_at")
+  /// 更新时间
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user    User    @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [sessionId], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@index([createdTime])
+  @@index([userId, isCollect])
+  @@map("image_generation")
+}

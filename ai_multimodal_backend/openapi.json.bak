@@ -1,0 +1,2094 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "多模态 AI 项目 API",
+    "version": "v1",
+    "description": "多模态 AI 项目后端接口文档，覆盖认证、会话、聊天、AI 能力、图像、用户、笔记与提示词模块。\n\n统一响应格式：`{ \"status\": 0, \"message\": \"操作成功\", \"data\": {} }`，`status` 为 0 表示成功，1 表示失败，失败时 `data` 为 null。\n\n认证方式：JWT Token，默认存放在 httpOnly Cookie 中自动携带，也支持 `Authorization: Bearer <token>`。除注册、登录、刷新 Token、登出外，其余接口均需登录态。\n\nSSE / WebSocket / 音频流接口不使用上述 JSON 结构，详见各接口说明。"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000/api/v1",
+      "description": "本地开发环境"
+    }
+  ],
+  "tags": [
+    { "name": "认证", "description": "注册、登录、Token 刷新与登出" },
+    { "name": "会话", "description": "聊天 / 图像 / 笔记会话管理" },
+    { "name": "聊天", "description": "AI 对话（流式）与聊天记录收藏" },
+    { "name": "AI", "description": "文本生成、语音识别、语音合成" },
+    { "name": "图像", "description": "AI 图像生成、查询与收藏" },
+    { "name": "用户", "description": "用户信息与头像管理" },
+    { "name": "笔记", "description": "笔记 CRUD 与 AI 辅助写作" },
+    { "name": "提示词", "description": "提示词分类与提示词管理" }
+  ],
+  "security": [
+    { "bearerAuth": [] },
+    { "cookieAuth": [] }
+  ],
+  "paths": {
+    "/auth/register": {
+      "post": {
+        "tags": ["认证"],
+        "summary": "用户注册",
+        "description": "新用户创建账号，支持同时上传头像，成功后返回用户信息与 JWT token。\n\n验证规则：\n- username：2-20 位，仅中文、字母、数字，正则 `^[\\u4e00-\\u9fa5a-zA-Z0-9]+$`\n- password：6-30 位，必须同时包含大写字母、小写字母和数字\n- avatar：JPG / PNG / GIF，最大 2MB，可选",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["username", "password"],
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 20,
+                    "pattern": "^[\\u4e00-\\u9fa5a-zA-Z0-9]+$",
+                    "example": "张三abc123"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 6,
+                    "maxLength": 30,
+                    "pattern": "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).{6,30}$",
+                    "format": "password",
+                    "example": "Password123"
+                  },
+                  "avatar": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "头像文件（JPG / PNG / GIF，最大 2MB）"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "注册成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AuthResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidParam" }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": ["认证"],
+        "summary": "用户登录",
+        "description": "用户名密码登录，换取 token 与用户信息；可在登录时上传头像替换旧头像。登录成功后服务端写入 httpOnly Cookie。",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["username", "password"],
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 20,
+                    "example": "张三abc123"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 6,
+                    "maxLength": 30,
+                    "format": "password",
+                    "example": "Password123"
+                  },
+                  "avatar": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "可选，上传后替换旧头像（JPG / PNG / GIF，最大 2MB）"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AuthResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidParam" }
+        }
+      }
+    },
+    "/auth/refresh-token": {
+      "post": {
+        "tags": ["认证"],
+        "summary": "Token 刷新",
+        "description": "使用 refresh_token 换取新的 access token。",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["refresh_token"],
+                "properties": {
+                  "refresh_token": { "type": "string", "example": "refresh_token_string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "刷新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "token": { "type": "string", "description": "新的 access token" },
+                            "expires_in": { "type": "integer", "description": "有效期（秒）", "example": 86400 }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidParam" }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": ["认证"],
+        "summary": "用户登出",
+        "description": "登出并使当前 token 失效（清除 httpOnly Cookie）。",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "登出成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": { "data": { "type": "object", "nullable": true, "example": null } }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sessions": {
+      "post": {
+        "tags": ["会话"],
+        "summary": "创建会话",
+        "description": "创建聊天 / 图像 / 笔记会话，会话归属当前登录用户。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["type"],
+                "properties": {
+                  "name": { "type": "string", "description": "会话名称", "example": "会话名称" },
+                  "type": {
+                    "type": "string",
+                    "enum": ["CHAT", "IMAGE", "NOTE"],
+                    "description": "会话类型",
+                    "example": "CHAT"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "会话创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": { "data": { "$ref": "#/components/schemas/Session" } }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "get": {
+        "tags": ["会话"],
+        "summary": "会话列表",
+        "description": "查询当前用户的会话，支持按类型筛选与分页。",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "description": "会话类型筛选",
+            "schema": { "type": "string", "enum": ["CHAT", "IMAGE", "NOTE"] }
+          },
+          { "$ref": "#/components/parameters/Page" },
+          { "$ref": "#/components/parameters/Limit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取会话列表成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "sessions": {
+                              "type": "array",
+                              "items": { "$ref": "#/components/schemas/Session" }
+                            },
+                            "pagination": { "$ref": "#/components/schemas/Pagination" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/sessions/{session_id}": {
+      "parameters": [{ "$ref": "#/components/parameters/SessionIdPath" }],
+      "get": {
+        "tags": ["会话"],
+        "summary": "获取会话详情",
+        "description": "获取指定会话的详细信息与聊天记录（包含深度思考文本）。",
+        "parameters": [
+          { "$ref": "#/components/parameters/Page" },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "每页数量",
+            "schema": { "type": "integer", "minimum": 1, "default": 50 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取会话详情成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "chat_records": {
+                              "type": "array",
+                              "items": { "$ref": "#/components/schemas/ChatRecord" }
+                            },
+                            "pagination": { "$ref": "#/components/schemas/Pagination" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "patch": {
+        "tags": ["会话"],
+        "summary": "更新会话名",
+        "description": "修改指定会话的名称。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string", "description": "新会话名称", "example": "新会话名称" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "会话更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": { "data": { "$ref": "#/components/schemas/Session" } }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "delete": {
+        "tags": ["会话"],
+        "summary": "删除会话",
+        "description": "删除会话，可选择是否同时删除该会话下的聊天记录 / 图像 / 笔记等关联数据。",
+        "parameters": [
+          {
+            "name": "delete_related_data",
+            "in": "query",
+            "required": false,
+            "description": "是否删除关联数据",
+            "schema": { "type": "boolean", "default": false }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "会话删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "session_id": { "type": "string" },
+                            "deleted_at": { "type": "string", "format": "date-time" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/chat/quick-think": {
+      "post": {
+        "tags": ["聊天"],
+        "summary": "快速思考模型（SSE 流式）",
+        "description": "调用快速思考模型进行 AI 对话，采用 SSE 流式返回增量内容。数据格式为 `data: {\"status\":0,\"data\":{\"content\":\"...\"}}`，结束帧为 `data: {\"status\":0,\"data\":{\"status\":\"completed\"}}`。聊天记录会自动入库。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["messages"],
+                "properties": {
+                  "messages": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/ChatMessage" }
+                  },
+                  "temperature": {
+                    "type": "number",
+                    "format": "float",
+                    "minimum": 0,
+                    "maximum": 2,
+                    "default": 0.7,
+                    "description": "控制输出随机性"
+                  },
+                  "max_tokens": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4096,
+                    "default": 1000,
+                    "description": "最大生成 token 数"
+                  },
+                  "userId": { "type": "string", "description": "用户 ID，用于关联聊天记录" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SSE 事件流（增量内容与结束帧）",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string" },
+                "example": "data: {\"status\":0,\"data\":{\"content\":\"区块链是一种分布式\",\"type\":\"answer\"}}\n\ndata: {\"status\":0,\"data\":{\"content\":\"账本技术\",\"type\":\"answer\"}}\n\ndata: {\"status\":0,\"data\":{\"status\":\"completed\"}}\n\n"
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/chat/deep-think": {
+      "post": {
+        "tags": ["聊天"],
+        "summary": "深度思考模型（SSE 流式）",
+        "description": "调用深度思考模型进行复杂推理，先流式返回思维链（type=thinking），再返回最终答案（type=answer），最后返回 `completed` 结束帧。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["messages"],
+                "properties": {
+                  "messages": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/ChatMessage" }
+                  },
+                  "temperature": {
+                    "type": "number",
+                    "format": "float",
+                    "minimum": 0,
+                    "maximum": 2,
+                    "default": 0.7
+                  },
+                  "max_output_tokens": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65536,
+                    "default": 4096,
+                    "description": "最大生成 token 数（含思维链），对应上游 max_completion_tokens"
+                  },
+                  "thinking": {
+                    "type": "object",
+                    "description": "思考模式配置，默认 {\"type\":\"auto\"}",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": ["enabled", "disabled", "auto"],
+                        "default": "auto"
+                      }
+                    }
+                  },
+                  "instructions": { "type": "string", "description": "临时指令，用于调整回答风格" },
+                  "userId": { "type": "string", "description": "用户 ID，用于关联聊天记录" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SSE 事件流（thinking / answer / completed）",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string" },
+                "example": "data: {\"status\":0,\"data\":{\"content\":\"我需要解这个方程：3x + 15 = 30。\",\"type\":\"thinking\"}}\n\ndata: {\"status\":0,\"data\":{\"content\":\"x = 5\",\"type\":\"answer\"}}\n\ndata: {\"status\":0,\"data\":{\"status\":\"completed\"}}\n\n"
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/chat/collect": {
+      "post": {
+        "tags": ["聊天"],
+        "summary": "批量收藏聊天记录",
+        "description": "批量把聊天记录标记为收藏，并生成统一的收藏批次 ID（格式 `collect_时间戳_随机字符串`）。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["chat_ids"],
+                "properties": {
+                  "chat_ids": {
+                    "type": "array",
+                    "description": "聊天记录唯一标识数组，每项为聊天记录的 response_id",
+                    "items": { "type": "string", "example": "resp_123456" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "收藏成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "collect_batch_id": { "type": "string", "example": "collect_1703123456789_abc123" },
+                            "collected_count": { "type": "integer", "example": 2 },
+                            "message": { "type": "string", "example": "成功收藏 2 条记录" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "delete": {
+        "tags": ["聊天"],
+        "summary": "批量取消收藏",
+        "description": "批量取消聊天记录收藏，会清空 collection_time 与 collect_batch_id 字段。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["chat_ids"],
+                "properties": {
+                  "chat_ids": {
+                    "type": "array",
+                    "description": "聊天记录唯一标识数组（response_id）",
+                    "items": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "取消收藏成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "uncollected_count": { "type": "integer", "example": 2 },
+                            "message": { "type": "string", "example": "成功取消收藏 2 条记录" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "get": {
+        "tags": ["聊天"],
+        "summary": "收藏列表",
+        "description": "查询当前用户的收藏记录，按收藏时间降序排列。",
+        "parameters": [
+          { "$ref": "#/components/parameters/Page" },
+          { "$ref": "#/components/parameters/Limit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取收藏列表成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "records": {
+                              "type": "array",
+                              "items": { "$ref": "#/components/schemas/ChatRecord" }
+                            },
+                            "pagination": { "$ref": "#/components/schemas/Pagination" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/ai/text-query": {
+      "post": {
+        "tags": ["AI"],
+        "summary": "文本生成（同步）",
+        "description": "同步调用 AI 生成文本，返回回复内容与 token 用量。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["prompt"],
+                "properties": {
+                  "prompt": { "type": "string", "description": "用户输入", "example": "用户输入" },
+                  "session_id": { "type": "string", "description": "关联的会话 ID" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "文本生成成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "response": { "type": "string", "description": "AI 生成的文本内容" },
+                            "tokens_used": { "type": "integer", "example": 100 },
+                            "cost": { "type": "number", "format": "float", "example": 0.01 },
+                            "request_id": { "type": "string" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/ai/speech-recognition": {
+      "get": {
+        "tags": ["AI"],
+        "summary": "语音识别（WebSocket）",
+        "description": "升级为 WebSocket 连接进行实时语音识别：`ws://localhost:3000/api/v1/ai/speech-recognition?sampleRate=16000&model=bigmodel`。\n\n客户端发送 16 位 PCM、单声道音频（ArrayBuffer），采样率需与参数一致。服务端返回 JSON 消息：\n- `{\"type\":\"ready\",\"message\":\"语音识别服务已就绪\"}`\n- `{\"type\":\"incremental_result\",\"text\":\"...\",\"words\":[{\"text\":\"词\",\"start_time\":0.1,\"end_time\":0.3}],\"timestamp\":1640995200000}`\n- `{\"type\":\"error\",\"message\":\"...\",\"error\":\"...\"}`\n- `{\"type\":\"warning\",\"message\":\"...\"}`\n- `{\"type\":\"service_disconnected\",\"message\":\"...\",\"code\":1000,\"reason\":\"正常关闭\"}`",
+        "security": [{ "cookieAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "sampleRate",
+            "in": "query",
+            "required": false,
+            "description": "音频采样率",
+            "schema": { "type": "integer", "enum": [8000, 16000, 44100], "default": 16000 }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "description": "识别模型类型",
+            "schema": { "type": "string", "enum": ["bigmodel", "smallmodel"], "default": "bigmodel" }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "协议升级成功，进入 WebSocket 双向通信"
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        },
+        "x-websocket-messages": {
+          "client": "PCM 16bit / 单声道 ArrayBuffer 音频帧",
+          "server": [
+            {
+              "type": "ready",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": { "type": "string", "enum": ["ready"] },
+                  "message": { "type": "string" }
+                }
+              }
+            },
+            {
+              "type": "incremental_result",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": { "type": "string", "enum": ["incremental_result"] },
+                  "text": { "type": "string" },
+                  "words": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": { "type": "string" },
+                        "start_time": { "type": "number" },
+                        "end_time": { "type": "number" }
+                      }
+                    }
+                  },
+                  "timestamp": { "type": "integer" }
+                }
+              }
+            },
+            {
+              "type": "error",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": { "type": "string", "enum": ["error"] },
+                  "message": { "type": "string" },
+                  "error": { "type": "string" }
+                }
+              }
+            },
+            {
+              "type": "warning",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": { "type": "string", "enum": ["warning"] },
+                  "message": { "type": "string" }
+                }
+              }
+            },
+            {
+              "type": "service_disconnected",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": { "type": "string", "enum": ["service_disconnected"] },
+                  "message": { "type": "string" },
+                  "code": { "type": "integer" },
+                  "reason": { "type": "string" }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "/ai/speech-synthesis": {
+      "get": {
+        "tags": ["AI"],
+        "summary": "语音合成（音频流）",
+        "description": "文本转语音，返回 mp3 音频流，浏览器可将 Audio.src 直接指向该地址实现边下载边播放。文本上限 1000 字。失败时返回 JSON 错误对象。",
+        "parameters": [
+          {
+            "name": "text",
+            "in": "query",
+            "required": true,
+            "description": "要合成的内容（1-1000 字符）",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 1000 }
+          },
+          {
+            "name": "speaker",
+            "in": "query",
+            "required": false,
+            "description": "发音人",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "zh_female_tianmeitaozi_mars_bigtts",
+                "zh_male_wennuanahu_mars_bigtts",
+                "zh_female_shuangkuaisisi_mars_bigtts",
+                "zh_male_chunhouzhengjun_mars_bigtts"
+              ],
+              "default": "zh_female_tianmeitaozi_mars_bigtts"
+            }
+          },
+          {
+            "name": "encoding",
+            "in": "query",
+            "required": false,
+            "description": "音频格式",
+            "schema": { "type": "string", "enum": ["mp3", "opus", "pcm16"], "default": "mp3" }
+          },
+          {
+            "name": "speed_ratio",
+            "in": "query",
+            "required": false,
+            "description": "语速",
+            "schema": { "type": "number", "minimum": 0.5, "maximum": 2, "default": 1.2 }
+          },
+          {
+            "name": "volume_ratio",
+            "in": "query",
+            "required": false,
+            "description": "音量",
+            "schema": { "type": "number", "minimum": 0.1, "maximum": 3, "default": 1.2 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "音频流（Content-Type 随 encoding 变化，chunked 传输）",
+            "content": {
+              "audio/mpeg": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或配置错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": { "type": "integer", "example": 1 },
+                    "message": { "type": "string", "example": "文本参数不能为空" },
+                    "data": { "type": "object", "nullable": true, "example": null }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/image/generate": {
+      "post": {
+        "tags": ["图像"],
+        "summary": "生成图片",
+        "description": "封装豆包 Seedream 4.0 图像生成接口，自动下载图片到本地 `uploads/images/` 并写入数据库。session_id 必须是当前用户已存在的 IMAGE 类型会话。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["session_id", "prompt"],
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "description": "会话 ID，必须是已存在的 IMAGE 类型会话",
+                    "example": "sess_1703123456789_abc123"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "description": "图像生成提示词",
+                    "example": "A futuristic city skyline at sunset，ultra-detailed"
+                  },
+                  "model": {
+                    "type": "string",
+                    "default": "doubao-seedream-4-0-250828"
+                  },
+                  "size": {
+                    "type": "string",
+                    "default": "1024x1024",
+                    "description": "图像尺寸，如 1024x1024、1024x768"
+                  },
+                  "numImage": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 15,
+                    "default": 1,
+                    "description": "生成图片数量"
+                  },
+                  "watermark": { "type": "boolean", "default": false },
+                  "image": {
+                    "type": "array",
+                    "description": "参考图 URL 数组，用于图生图",
+                    "items": { "type": "string", "format": "uri" }
+                  },
+                  "sequential_image_generation": {
+                    "type": "string",
+                    "enum": ["auto", "disabled"],
+                    "description": "顺序生成配置"
+                  },
+                  "sequential_image_generation_options": {
+                    "type": "object",
+                    "properties": {
+                      "max_images": { "type": "integer", "minimum": 1, "maximum": 15 }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "生成图片成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "model": { "type": "string" },
+                            "created": { "type": "integer", "description": "创建时间戳（秒）" },
+                            "data": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "localPath": {
+                                    "type": "string",
+                                    "description": "本地存储相对路径",
+                                    "example": "/uploads/images/88b06338-6fcc-4d77-8d3a-55f44148c1fb_1.png"
+                                  }
+                                }
+                              }
+                            },
+                            "usage": {
+                              "type": "object",
+                              "properties": {
+                                "generated_images": { "type": "integer" },
+                                "output_tokens": { "type": "integer" },
+                                "total_tokens": { "type": "integer" }
+                              }
+                            },
+                            "image_id": { "type": "string" },
+                            "size": { "type": "string" },
+                            "num_images": { "type": "integer" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误或会话不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "missingSession": {
+                    "value": { "status": 1, "message": "session_id为必填", "data": null }
+                  },
+                  "missingPrompt": {
+                    "value": { "status": 1, "message": "prompt为必填", "data": null }
+                  },
+                  "sessionNotFound": {
+                    "value": { "status": 1, "message": "Foreign key constraint violated on the fields: (`session_id`)", "data": null }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/image/collect": {
+      "post": {
+        "tags": ["图像"],
+        "summary": "收藏图像",
+        "description": "把指定 AI 图像标记为收藏。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["image_id"],
+                "properties": {
+                  "image_id": { "type": "string", "example": "88b06338-6fcc-4d77-8d3a-55f44148c1fb" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "图像收藏成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "image_id": { "type": "string" },
+                            "is_collect": { "type": "boolean", "example": true }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "delete": {
+        "tags": ["图像"],
+        "summary": "取消收藏图像",
+        "description": "取消指定 AI 图像的收藏。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["image_id"],
+                "properties": { "image_id": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "取消图像收藏成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "image_id": { "type": "string" },
+                            "is_collect": { "type": "boolean", "example": false }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/image": {
+      "get": {
+        "tags": ["图像"],
+        "summary": "会话内图像",
+        "description": "查询指定会话下的 AI 图像记录。",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": true,
+            "description": "会话 ID",
+            "schema": { "type": "string" }
+          },
+          { "$ref": "#/components/parameters/Page" },
+          { "$ref": "#/components/parameters/Limit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取会话图像成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "images": {
+                              "type": "array",
+                              "items": { "$ref": "#/components/schemas/ImageRecord" }
+                            },
+                            "pagination": { "$ref": "#/components/schemas/Pagination" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/image/collected": {
+      "get": {
+        "tags": ["图像"],
+        "summary": "获取收藏图像列表",
+        "description": "获取当前用户收藏的所有图像。",
+        "parameters": [
+          { "$ref": "#/components/parameters/Page" },
+          { "$ref": "#/components/parameters/Limit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取收藏图像成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "images": {
+                              "type": "array",
+                              "items": { "$ref": "#/components/schemas/ImageRecord" }
+                            },
+                            "pagination": { "$ref": "#/components/schemas/Pagination" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/image/{image_id}": {
+      "delete": {
+        "tags": ["图像"],
+        "summary": "删除图像记录",
+        "description": "删除指定的 AI 图像记录。",
+        "parameters": [
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "description": "图像唯一 ID",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "图像删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": { "type": "object", "nullable": true, "example": null }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/user/info": {
+      "get": {
+        "tags": ["用户"],
+        "summary": "用户信息",
+        "description": "获取当前登录用户的详细信息，包括头像。",
+        "responses": {
+          "200": {
+            "description": "获取用户信息成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": { "data": { "$ref": "#/components/schemas/User" } }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/user/avatar": {
+      "post": {
+        "tags": ["用户"],
+        "summary": "上传 / 更新头像",
+        "description": "上传或更新用户头像，支持 JPG / PNG / GIF，最大 2MB，返回可访问的头像 URL。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["avatar"],
+                "properties": {
+                  "avatar": { "type": "string", "format": "binary" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "头像上传成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "avatar_url": {
+                              "type": "string",
+                              "format": "uri",
+                              "example": "http://localhost:3000/uploads/avatars/avatar_xxx.png"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "文件格式或大小不符合要求",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/notes": {
+      "post": {
+        "tags": ["笔记"],
+        "summary": "创建笔记",
+        "description": "创建笔记并关联笔记会话。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["session_id", "title", "content"],
+                "properties": {
+                  "session_id": { "type": "string", "example": "session_id" },
+                  "title": { "type": "string", "example": "笔记标题" },
+                  "content": { "type": "string", "example": "笔记内容" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "笔记创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": { "data": { "$ref": "#/components/schemas/Note" } }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/notes/ai-assist/stream": {
+      "post": {
+        "tags": ["笔记"],
+        "summary": "AI 辅助写作（SSE 流式）",
+        "description": "SSE 流式返回 AI 写作内容，支持润色、摘要、翻译、续写四种操作。结束帧为 `data: {\"status\":0,\"data\":{\"status\":\"completed\"}}`。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["operation_type", "content"],
+                "properties": {
+                  "operation_type": {
+                    "type": "string",
+                    "enum": ["polish", "summary", "translate", "continue"],
+                    "description": "polish 润色 / summary 摘要 / translate 翻译 / continue 续写"
+                  },
+                  "content": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "description": "待处理的文本内容"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SSE 事件流",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string" },
+                "example": "data: {\"status\":0,\"data\":{\"content\":\"AI生成的内容片段\",\"type\":\"answer\"}}\n\ndata: {\"status\":0,\"data\":{\"status\":\"completed\"}}\n\n"
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/notes/{session_id}": {
+      "parameters": [{ "$ref": "#/components/parameters/SessionIdPath" }],
+      "get": {
+        "tags": ["笔记"],
+        "summary": "笔记详情",
+        "description": "查询指定会话关联的笔记。",
+        "responses": {
+          "200": {
+            "description": "获取笔记详情成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": { "data": { "$ref": "#/components/schemas/Note" } }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "tags": ["笔记"],
+        "summary": "更新笔记",
+        "description": "更新指定会话笔记的标题和内容。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string", "example": "新标题" },
+                  "content": { "type": "string", "example": "新内容" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "笔记更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": { "data": { "$ref": "#/components/schemas/Note" } }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/prompt/types": {
+      "post": {
+        "tags": ["提示词"],
+        "summary": "创建提示词分类",
+        "description": "创建提示词分类，同一用户下分类名不可重复。name 长度 1-255。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 255, "example": "写作助手" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "分类创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "prompt_type_id": { "type": "string", "example": "type_1234567890" },
+                            "type_name": { "type": "string", "example": "写作助手" },
+                            "create_time": { "type": "integer", "example": 1703123456789 }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "分类名称为空或已存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "get": {
+        "tags": ["提示词"],
+        "summary": "获取提示词分类列表",
+        "description": "获取当前用户的所有提示词分类，并返回每个分类下的提示词数量。",
+        "responses": {
+          "200": {
+            "description": "获取分类列表成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": { "$ref": "#/components/schemas/PromptType" }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/prompt/types/{type_id}": {
+      "delete": {
+        "tags": ["提示词"],
+        "summary": "删除提示词分类",
+        "description": "删除指定分类，并级联删除该分类下的所有提示词。",
+        "parameters": [
+          {
+            "name": "type_id",
+            "in": "path",
+            "required": true,
+            "description": "分类 ID",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "分类删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": { "type": "object", "nullable": true, "example": null }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/prompt/batch": {
+      "post": {
+        "tags": ["提示词"],
+        "summary": "批量添加提示词",
+        "description": "批量添加 1-50 个提示词到指定分类。title 长度 1-500，prompt 长度 1-10000。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["type_id", "prompts"],
+                "properties": {
+                  "type_id": { "type": "string", "example": "type_1234567890" },
+                  "prompts": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "items": {
+                      "type": "object",
+                      "required": ["title", "prompt"],
+                      "properties": {
+                        "title": { "type": "string", "minLength": 1, "maxLength": 500 },
+                        "prompt": { "type": "string", "minLength": 1, "maxLength": 10000 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "添加成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": { "count": { "type": "integer", "example": 2 } }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误或分类不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "emptyPrompts": {
+                    "value": { "status": 1, "message": "参数 prompts 必须为非空数组", "data": null }
+                  },
+                  "tooManyPrompts": {
+                    "value": { "status": 1, "message": "单次最多添加50个提示词", "data": null }
+                  },
+                  "typeNotFound": {
+                    "value": { "status": 1, "message": "指定的分类不存在", "data": null }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/prompt": {
+      "get": {
+        "tags": ["提示词"],
+        "summary": "获取提示词列表",
+        "description": "查询当前用户的提示词，支持按分类筛选。",
+        "parameters": [
+          {
+            "name": "type_id",
+            "in": "query",
+            "required": false,
+            "description": "分类 ID，用于筛选特定分类的提示词",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取提示词列表成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": { "$ref": "#/components/schemas/Prompt" }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/prompt/update": {
+      "post": {
+        "tags": ["提示词"],
+        "summary": "更新提示词",
+        "description": "修改指定提示词的标题与内容。title 长度 1-500，content 长度 1-10000。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["prompt_id", "title", "content"],
+                "properties": {
+                  "prompt_id": { "type": "string", "example": "prompt_1234567890" },
+                  "title": { "type": "string", "minLength": 1, "maxLength": 500 },
+                  "content": { "type": "string", "minLength": 1, "maxLength": 10000 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "提示词更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "prompt_id": { "type": "string" },
+                            "title": { "type": "string" },
+                            "prompt": { "type": "string" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "提示词不存在或无权限修改",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/prompt/delete": {
+      "delete": {
+        "tags": ["提示词"],
+        "summary": "删除提示词",
+        "description": "删除指定提示词。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["prompt_id"],
+                "properties": { "prompt_id": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "提示词删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": { "type": "object", "nullable": true, "example": null }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "提示词不存在或无权限删除",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/prompt/usage": {
+      "post": {
+        "tags": ["提示词"],
+        "summary": "增加提示词使用次数",
+        "description": "每次调用使 usage_count 加 1，并更新 last_used_time，用于统计使用频率。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["prompt_id"],
+                "properties": { "prompt_id": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "使用次数更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/BaseSuccess" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": { "type": "object", "nullable": true, "example": null }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "在请求头携带 Authorization: Bearer <token>"
+      },
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "token",
+        "description": "JWT 存放在 httpOnly Cookie 中，浏览器自动携带"
+      }
+    },
+    "parameters": {
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "description": "页码",
+        "schema": { "type": "integer", "minimum": 1, "default": 1 }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "每页数量",
+        "schema": { "type": "integer", "minimum": 1, "default": 20 }
+      },
+      "SessionIdPath": {
+        "name": "session_id",
+        "in": "path",
+        "required": true,
+        "description": "会话 ID",
+        "schema": { "type": "string" }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "未登录或 token 无效",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "example": { "status": 1, "message": "登录状态已失效，请重新登录", "data": null }
+          }
+        }
+      },
+      "InvalidParam": {
+        "description": "参数校验失败",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "BaseSuccess": {
+        "type": "object",
+        "required": ["status", "message"],
+        "properties": {
+          "status": { "type": "integer", "enum": [0], "description": "0 表示成功" },
+          "message": { "type": "string", "example": "操作成功" }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["status", "message"],
+        "properties": {
+          "status": { "type": "integer", "enum": [1], "description": "1 表示失败" },
+          "message": { "type": "string", "description": "失败原因" },
+          "data": { "type": "object", "nullable": true, "example": null }
+        }
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "description": "数据库自增 ID（内部使用）" },
+          "user_id": { "type": "string", "description": "业务唯一标识（cuid，对外使用）" },
+          "username": { "type": "string" },
+          "avatar": { "type": "string", "nullable": true, "format": "uri" },
+          "role": { "type": "string", "enum": ["USER", "ADMIN"] },
+          "status": { "type": "string", "example": "active" },
+          "login_count": { "type": "integer", "example": 2 },
+          "last_login_time": { "type": "integer", "nullable": true, "description": "最后登录时间戳（毫秒）" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AuthResponse": {
+        "allOf": [
+          { "$ref": "#/components/schemas/BaseSuccess" },
+          {
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "object",
+                "properties": {
+                  "user": { "$ref": "#/components/schemas/User" },
+                  "token": { "type": "string", "description": "JWT token" }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "session_id": { "type": "string" },
+          "name": { "type": "string" },
+          "type": { "type": "string", "enum": ["CHAT", "IMAGE", "NOTE"] },
+          "create_time": { "type": "integer", "description": "创建时间戳（毫秒）" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" },
+          "message_count": { "type": "integer" },
+          "note_count": { "type": "integer" }
+        }
+      },
+      "ChatMessage": {
+        "type": "object",
+        "required": ["role", "content"],
+        "properties": {
+          "role": { "type": "string", "enum": ["user", "assistant", "system"] },
+          "content": { "type": "string" }
+        }
+      },
+      "ChatRecord": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "session_id": { "type": "string" },
+          "request_text": { "type": "string", "description": "用户提问" },
+          "response_text": { "type": "string", "description": "AI 回复" },
+          "think_text": { "type": "string", "nullable": true, "description": "深度思考内容" },
+          "model": { "type": "string", "example": "doubao-seed-1-6-flash" },
+          "response_id": { "type": "string", "description": "聊天记录唯一标识，收藏时使用" },
+          "is_collect": { "type": "boolean" },
+          "collection_time": { "type": "integer", "nullable": true },
+          "collect_batch_id": { "type": "string", "nullable": true },
+          "create_time": { "type": "integer" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "properties": {
+          "page": { "type": "integer", "example": 1 },
+          "limit": { "type": "integer", "example": 20 },
+          "total": { "type": "integer", "example": 50 },
+          "total_pages": { "type": "integer", "example": 3 },
+          "has_next": { "type": "boolean" },
+          "has_prev": { "type": "boolean" }
+        }
+      },
+      "ImageRecord": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "image_id": { "type": "string" },
+          "session_id": { "type": "string" },
+          "prompt": { "type": "string" },
+          "image_num": { "type": "integer" },
+          "size": { "type": "string", "example": "1024x1024" },
+          "image_url": {
+            "type": "array",
+            "items": { "type": "string", "example": "/uploads/images/88b06338-6fcc-4d77-8d3a-55f44148c1fb_1.png" }
+          },
+          "style": { "type": "string", "nullable": true },
+          "model": { "type": "string" },
+          "is_collect": { "type": "boolean" },
+          "created_time": { "type": "integer" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Note": {
+        "type": "object",
+        "properties": {
+          "note_id": { "type": "string" },
+          "session_id": { "type": "string" },
+          "title": { "type": "string" },
+          "content": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "PromptType": {
+        "type": "object",
+        "properties": {
+          "prompt_type_id": { "type": "string", "example": "type_1234567890" },
+          "type_name": { "type": "string", "example": "写作助手" },
+          "create_time": { "type": "integer", "example": 1703123456789 },
+          "prompt_count": { "type": "integer", "example": 5 }
+        }
+      },
+      "Prompt": {
+        "type": "object",
+        "properties": {
+          "prompt_id": { "type": "string", "example": "prompt_1234567890" },
+          "title": { "type": "string" },
+          "prompt": { "type": "string" },
+          "create_time": { "type": "integer" },
+          "usage_count": { "type": "integer" },
+          "last_used_time": { "type": "integer" },
+          "type_name": { "type": "string" },
+          "prompt_type_id": { "type": "string" }
+        }
+      }
+    }
+  }
+}

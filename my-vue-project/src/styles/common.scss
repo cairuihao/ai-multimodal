@@ -1,0 +1,48 @@
+@use 'sass:color';
+@use './variables' as *;
+@use './reset';
+
+// ==================== 滚动条美化 ====================
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: #c1c1c1;
+  border-radius: 3px;
+
+  &:hover {
+    background-color: #a8a8a8;
+  }
+}
+
+::-webkit-scrollbar-track {
+  background-color: transparent;
+}
+
+// ==================== Element Plus 按钮样式覆盖 ====================
+.el-button--primary {
+  background-color: $primary;
+  border-color: $primary;
+
+  &:hover,
+  &:focus {
+    background-color: color.adjust($primary, $lightness: 8%);
+    border-color: color.adjust($primary, $lightness: 8%);
+  }
+
+  &:active {
+    background-color: color.adjust($primary, $lightness: -8%);
+    border-color: color.adjust($primary, $lightness: -8%);
+  }
+}
+
+// ==================== 表格基础样式 ====================
+.el-table {
+  border: 1px solid #ebeef5;
+}
+
+.el-table th.el-table__cell {
+  background-color: #f5f7fa;
+}

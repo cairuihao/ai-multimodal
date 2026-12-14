@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>接口自动化测试 · AI 多模态平台</title>
+    <style>
+      :root {
+        --brand: #ff7f50;
+        --brand-soft: #fff1e9;
+        --text: #26221f;
+        --text-sub: #5c554e;
+        --text-muted: #8b827a;
+        --line: #ece5dd;
+        --bg: #faf8f5;
+        --card: #ffffff;
+        --pass: #17994a;
+        --pass-soft: #e8f7ee;
+        --fail: #d33b3b;
+        --fail-soft: #fdecec;
+        --skip: #c9821e;
+        --skip-soft: #fdf3e2;
+        --run: #2f6fd0;
+        --run-soft: #eaf1fd;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        padding: 28px 32px 48px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        font-size: 13px;
+        line-height: 1.6;
+      }
+
+      h1 { margin: 0; font-size: 19px; }
+      code { font-family: 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 12px; }
+
+      .top {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 24px;
+        max-width: 1180px;
+        margin: 0 auto 16px;
+      }
+      .top__sub { margin: 2px 0 0; color: var(--text-muted); font-size: 12px; }
+      .top__right { display: flex; align-items: center; gap: 10px; }
+
+      .badge {
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 12px;
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+      .badge--ok { background: var(--pass-soft); color: var(--pass); border-color: #bfe7cd; }
+      .badge--off { background: #f2eee9; color: var(--text-muted); border-color: var(--line); }
+      .badge--warn { background: var(--fail-soft); color: var(--fail); border-color: #f6cccc; }
+
+      .panel {
+        max-width: 1180px;
+        margin: 0 auto 14px;
+        padding: 14px 16px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      .panel__row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+      .panel__hint { margin: 10px 0 0; color: var(--text-muted); font-size: 11.5px; }
+
+      input[type='text'],
+      input[type='password'] {
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fff;
+        color: var(--text);
+        font-size: 12.5px;
+        outline: none;
+      }
+      input:focus { border-color: #ffbe9f; }
+      .field { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; }
+      .field input { width: 230px; }
+
+      .btn {
+        height: 32px;
+        padding: 0 16px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fff;
+        color: var(--text-sub);
+        font-size: 12.5px;
+        cursor: pointer;
+        transition: background 0.15s, border-color 0.15s, color 0.15s;
+      }
+      .btn:hover:not(:disabled) { border-color: #ffbe9f; color: var(--brand); }
+      .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+      .btn--primary {
+        border-color: transparent;
+        background: var(--brand);
+        color: #fff;
+        font-weight: 500;
+      }
+      .btn--primary:hover:not(:disabled) { background: #ff6a37; color: #fff; }
+
+      .check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-sub); font-size: 12px; }
+
+      .stats {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 18px;
+        max-width: 1180px;
+        margin: 0 auto 14px;
+        padding: 14px 16px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      .stat { display: flex; align-items: baseline; gap: 6px; }
+      .stat__num { font-size: 20px; font-weight: 700; font-family: 'Helvetica Neue', sans-serif; }
+      .stat__label { color: var(--text-muted); font-size: 11.5px; }
+      .stat--pass .stat__num { color: var(--pass); }
+      .stat--fail .stat__num { color: var(--fail); }
+      .stat--skip .stat__num { color: var(--skip); }
+
+      .progress {
+        flex: 1;
+        min-width: 160px;
+        height: 6px;
+        border-radius: 999px;
+        background: #f0e9e1;
+        overflow: hidden;
+      }
+      .progress__bar { height: 100%; width: 0; background: var(--brand); transition: width 0.2s; }
+      .stats__note { color: var(--text-muted); font-size: 11.5px; }
+
+      .table-wrap {
+        max-width: 1180px;
+        margin: 0 auto;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      table { width: 100%; border-collapse: collapse; }
+      thead th {
+        padding: 10px 14px;
+        background: #fbf8f4;
+        border-bottom: 1px solid var(--line);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        font-weight: 500;
+        text-align: left;
+        white-space: nowrap;
+      }
+      tbody td {
+        padding: 11px 14px;
+        border-bottom: 1px solid #f4efe9;
+        vertical-align: top;
+        font-size: 12.5px;
+      }
+      tbody tr:last-child td { border-bottom: none; }
+      .cell-name { font-weight: 500; color: var(--text); }
+      .cell-req { margin-top: 2px; color: var(--text-muted); font-family: 'SFMono-Regular', Menlo, monospace; font-size: 11.5px; }
+      .cell-detail { color: var(--text-sub); word-break: break-all; }
+      .cell-detail.is-fail { color: var(--fail); }
+      .cell-detail.is-skip { color: var(--skip); }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
+      .pill--pending { background: #f2eee9; color: var(--text-muted); }
+      .pill--running { background: var(--run-soft); color: var(--run); }
+      .pill--pass { background: var(--pass-soft); color: var(--pass); }
+      .pill--fail { background: var(--fail-soft); color: var(--fail); }
+      .pill--skip { background: var(--skip-soft); color: var(--skip); }
+      .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+      details { margin-top: 4px; }
+      details summary {
+        cursor: pointer;
+        color: var(--text-muted);
+        font-size: 11.5px;
+        list-style: none;
+        user-select: none;
+      }
+      details summary::-webkit-details-marker { display: none; }
+      details summary:hover { color: var(--brand); }
+      pre {
+        margin: 8px 0 0;
+        padding: 10px 12px;
+        max-height: 260px;
+        overflow: auto;
+        background: #fbf8f4;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        color: var(--text-sub);
+        font-size: 11.5px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+
+      @media (max-width: 760px) {
+        body { padding: 18px 14px 36px; }
+        .top { flex-direction: column; align-items: flex-start; }
+        .field input { width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div>
+        <h1>接口自动化测试</h1>
+        <p class="top__sub">AI 多模态平台 · 图像管理模块（会话 / 生成 / 列表 / 收藏 / 删除）</p>
+      </div>
+      <div class="top__right">
+        <span id="authBadge" class="badge badge--off">未登录</span>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="panel__row">
+        <label class="field">
+          服务地址
+          <input id="baseInput" type="text" spellcheck="false" />
+        </label>
+        <input id="username" type="text" placeholder="用户名或邮箱" autocomplete="username" />
+        <input id="password" type="password" placeholder="密码" autocomplete="current-password" />
+        <button id="loginBtn" class="btn" type="button">登录</button>
+        <label class="check">
+          <input id="withGen" type="checkbox" checked />
+          包含真实出图用例（消耗一次模型调用）
+        </label>
+        <button id="runBtn" class="btn btn--primary" type="button">运行全部用例</button>
+      </div>
+      <p class="panel__hint">
+        请通过 <code>http://localhost:3000/api-test.html</code> 打开本页面；直接双击本地 HTML 会因跨域与 Cookie 限制无法测试。
+        未登录时先在右上角输入账号登录，登录态以 httpOnly Cookie 保存。
+      </p>
+    </section>
+
+    <section class="stats">
+      <div class="stat"><span id="statTotal" class="stat__num">0</span><span class="stat__label">总用例</span></div>
+      <div class="stat stat--pass"><span id="statPass" class="stat__num">0</span><span class="stat__label">通过</span></div>
+      <div class="stat stat--fail"><span id="statFail" class="stat__num">0</span><span class="stat__label">失败</span></div>
+      <div class="stat stat--skip"><span id="statSkip" class="stat__num">0</span><span class="stat__label">跳过</span></div>
+      <div class="progress"><div id="progressBar" class="progress__bar"></div></div>
+      <span id="statsNote" class="stats__note">尚未开始</span>
+    </section>
+
+    <section class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 42px">#</th>
+            <th style="width: 260px">用例</th>
+            <th style="width: 200px">请求</th>
+            <th style="width: 96px">状态</th>
+            <th style="width: 78px">耗时</th>
+            <th>结果说明</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </section>
+
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const BASE_KEY = 'ai_api_test_base'
+      const baseInput = $('baseInput')
+      baseInput.value = localStorage.getItem(BASE_KEY) || 'http://localhost:8080/api/v1'
+      baseInput.addEventListener('change', () => localStorage.setItem(BASE_KEY, baseInput.value.trim()))
+
+      // 测试上下文：会话 / 图像在主流程各用例之间共享
+      const ctx = { sessionId: '', imageId: '', sessionDeleted: false, last: null }
+
+      class Skip extends Error {}
+
+      const assert = (cond, message) => {
+        if (!cond) throw new Error(message)
+      }
+
+      // 统一请求：默认携带 Cookie，可关闭以验证 401
+      async function http(method, path, { body, query, credentials = 'include' } = {}) {
+        const base = baseInput.value.trim().replace(/\/+$/, '')
+        let url = base + path
+        if (query) {
+          const qs = new URLSearchParams(
+            Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')
+          ).toString()
+          if (qs) url += '?' + qs
+        }
+        const init = { method, credentials, headers: {} }
+        if (body !== undefined) {
+          init.headers['Content-Type'] = 'application/json'
+          init.body = JSON.stringify(body)
+        }
+        const startedAt = performance.now()
+        const res = await fetch(url, init)
+        let json = null
+        try {
+          json = await res.json()
+        } catch (err) {
+          json = null
+        }
+        ctx.last = {
+          request: { method, url, body: body ?? null },
+          response: { http_status: res.status, body: json },
+          cost: Math.round(performance.now() - startedAt)
+        }
+        return { status: res.status, json }
+      }
+
+      // 成功用例：HTTP 200 且业务 status = 0
+      const expectOk = (r) => {
+        assert(r.status === 200, `HTTP ${r.status}${r.json?.message ? '：' + r.json.message : ''}`)
+        assert(r.json && r.json.status === 0, `业务失败：${r.json?.message || 'status 非 0'}`)
+      }
+
+      // 失败用例：业务 status = 1 且提示包含关键字
+      const expectBizFail = (r, keyword) => {
+        assert(r.json && r.json.status === 1, `期望业务失败，实际 status=${r.json?.status}`)
+        if (keyword) {
+          assert(String(r.json.message || '').includes(keyword), `提示信息未包含「${keyword}」：${r.json.message}`)
+        }
+      }
+
+      const CASES = [
+        {
+          name: '登录态校验',
+          req: 'GET /user/info',
+          async run() {
+            const r = await http('GET', '/user/info')
+            expectOk(r)
+            return `已登录：${r.json.data?.username || '当前用户'}`
+          }
+        },
+        {
+          name: '创建绘画会话',
+          req: 'POST /sessions',
+          async run() {
+            const r = await http('POST', '/sessions', {
+              body: { type: 'IMAGE', name: `接口测试-${new Date().toLocaleTimeString('zh-CN')}` }
+            })
+            expectOk(r)
+            ctx.sessionId = r.json.data?.session_id || ''
+            assert(ctx.sessionId, '响应缺少 session_id')
+            return `session_id=${ctx.sessionId}`
+          }
+        },
+        {
+          name: '生成图像（真实出图）',
+          req: 'POST /image/generate',
+          needGen: true,
+          async run() {
+            assert(ctx.sessionId, '缺少 session_id')
+            const r = await http('POST', '/image/generate', {
+              body: {
+                session_id: ctx.sessionId,
+                prompt: '写实风格，接口自动化测试用图，蓝天白云',
+                size: '1024x1024',
+                numImage: 1
+              }
+            })
+            expectOk(r)
+            ctx.imageId = r.json.data?.image_id || ''
+            assert(ctx.imageId, '响应缺少 image_id')
+            assert(
+              Array.isArray(r.json.data?.data) && r.json.data.data.length >= 1,
+              '响应未返回本地图片路径'
+            )
+            return `image_id=${ctx.imageId} · 生成 ${r.json.data.num_images ?? 0} 张`
+          }
+        },
+        {
+          name: '生成参数校验：缺 session_id',
+          req: 'POST /image/generate',
+          async run() {
+            const r = await http('POST', '/image/generate', { body: { prompt: '缺少会话' } })
+            expectBizFail(r, 'session_id')
+            return `已拦截：${r.json.message}`
+          }
+        },
+        {
+          name: '生成参数校验：numImage 越界',
+          req: 'POST /image/generate',
+          async run() {
+            assert(ctx.sessionId, '缺少 session_id')
+            const r = await http('POST', '/image/generate', {
+              body: { session_id: ctx.sessionId, prompt: '张数越界', numImage: 16 }
+            })
+            expectBizFail(r, 'numImage')
+            return `已拦截：${r.json.message}`
+          }
+        },
+        {
+          name: '查询会话图像列表',
+          req: 'GET /image',
+          async run() {
+            assert(ctx.sessionId, '缺少 session_id')
+            const r = await http('GET', '/image', {
+              query: { session_id: ctx.sessionId, page: 1, limit: 10 }
+            })
+            expectOk(r)
+            const images = r.json.data?.images || []
+            assert(Array.isArray(images), 'images 不是数组')
+            assert(r.json.data?.pagination, '缺少 pagination')
+            assert(
+              images.every((item) => Array.isArray(item.image_url)),
+              '存在缺少 image_url 的记录'
+            )
+            if (ctx.imageId) {
+              assert(
+                images.some((item) => item.image_id === ctx.imageId),
+                '列表未包含刚生成的图像'
+              )
+            }
+            return `共 ${r.json.data.pagination?.total ?? images.length} 条记录`
+          }
+        },
+        {
+          name: '收藏单张图片',
+          req: 'POST /image/collect',
+          async run() {
+            assert(ctx.imageId, '未生成图像，跳过')
+            const r = await http('POST', '/image/collect', {
+              body: { image_id: ctx.imageId, image_index: 0 }
+            })
+            expectOk(r)
+            assert(
+              (r.json.data?.collect_indexes || []).includes(0),
+              `collect_indexes 未包含 0：${JSON.stringify(r.json.data?.collect_indexes)}`
+            )
+            assert(r.json.data?.is_collect === true, 'is_collect 应为 true')
+            return `collect_indexes=${JSON.stringify(r.json.data.collect_indexes)}`
+          }
+        },
+        {
+          name: '收藏参数校验：下标越界',
+          req: 'POST /image/collect',
+          async run() {
+            assert(ctx.imageId, '未生成图像，跳过')
+            const r = await http('POST', '/image/collect', {
+              body: { image_id: ctx.imageId, image_index: 99 }
+            })
+            expectBizFail(r, 'image_index')
+            return `已拦截：${r.json.message}`
+          }
+        },
+        {
+          name: '获取收藏列表',
+          req: 'GET /image/collected',
+          async run() {
+            assert(ctx.imageId, '未生成图像，跳过')
+            const r = await http('GET', '/image/collected', { query: { page: 1, limit: 20 } })
+            expectOk(r)
+            const images = r.json.data?.images || []
+            assert(
+              images.some((item) => item.image_id === ctx.imageId),
+              '收藏列表未包含刚收藏的图像'
+            )
+            return `收藏记录 ${images.length} 条`
+          }
+        },
+        {
+          name: '取消收藏',
+          req: 'DELETE /image/collect',
+          async run() {
+            assert(ctx.imageId, '未生成图像，跳过')
+            const r = await http('DELETE', '/image/collect', {
+              body: { image_id: ctx.imageId, image_index: 0 }
+            })
+            expectOk(r)
+            assert(
+              !(r.json.data?.collect_indexes || []).includes(0),
+              '取消收藏后 collect_indexes 仍包含 0'
+            )
+            assert(r.json.data?.is_collect === false, 'is_collect 应为 false')
+            return `collect_indexes=${JSON.stringify(r.json.data.collect_indexes)}`
+          }
+        },
+        {
+          name: '查询不存在的会话',
+          req: 'GET /image',
+          async run() {
+            const r = await http('GET', '/image', { query: { session_id: 'sess_not_exists_test' } })
+            assert(r.status === 404, `期望 HTTP 404，实际 ${r.status}`)
+            return '已返回 404'
+          }
+        },
+        {
+          name: '删除绘画（会话）',
+          req: 'DELETE /sessions/{id}',
+          async run() {
+            assert(ctx.sessionId, '缺少 session_id')
+            const r = await http('DELETE', `/sessions/${ctx.sessionId}`)
+            expectOk(r)
+            ctx.sessionDeleted = true
+            return `已删除会话 ${ctx.sessionId}`
+          }
+        },
+        {
+          name: '级联校验：删除后不可查询',
+          req: 'GET /image',
+          async run() {
+            assert(ctx.sessionId, '缺少 session_id')
+            const r = await http('GET', '/image', { query: { session_id: ctx.sessionId } })
+            assert(r.status === 404, `删除后仍可查询，HTTP ${r.status}`)
+            return '会话及其图像记录已级联删除'
+          }
+        },
+        {
+          name: '鉴权校验：未登录请求',
+          req: 'GET /image',
+          async run() {
+            const r = await http('GET', '/image', {
+              query: { session_id: ctx.sessionId || 'sess_demo' },
+              credentials: 'omit'
+            })
+            assert(r.status === 401, `期望 HTTP 401，实际 ${r.status}`)
+            return '未携带 Cookie 时返回 401'
+          }
+        }
+      ]
+
+      const results = CASES.map(() => ({ status: 'pending', detail: '', duration: 0, trace: null }))
+      const rowEls = []
+      let running = false
+
+      const STATUS_TEXT = { pending: '待运行', running: '运行中', pass: '通过', fail: '失败', skip: '跳过' }
+
+      function buildRows() {
+        const tbody = $('tbody')
+        tbody.innerHTML = ''
+        CASES.forEach((item, index) => {
+          const tr = document.createElement('tr')
+          tr.innerHTML = `
+            <td class="cell-index"></td>
+            <td>
+              <div class="cell-name"></div>
+              <details>
+                <summary>查看请求 / 响应</summary>
+                <pre class="cell-trace">尚未运行</pre>
+              </details>
+            </td>
+            <td><div class="cell-req"></div></td>
+            <td><span class="pill pill--pending"><span class="dot"></span>待运行</span></td>
+            <td class="cell-cost">-</td>
+            <td class="cell-detail">-</td>
+          `
+          tr.querySelector('.cell-index').textContent = index + 1
+          tr.querySelector('.cell-name').textContent = item.name
+          tr.querySelector('.cell-req').textContent = item.req
+          tbody.appendChild(tr)
+          rowEls.push({
+            pill: tr.querySelector('.pill'),
+            cost: tr.querySelector('.cell-cost'),
+            detail: tr.querySelector('.cell-detail'),
+            trace: tr.querySelector('.cell-trace')
+          })
+        })
+      }
+
+      function renderRow(index) {
+        const result = results[index]
+        const node = rowEls[index]
+        const pill = node.pill
+        pill.className = `pill pill--${result.status}`
+        pill.innerHTML = `<span class="dot"></span>${STATUS_TEXT[result.status]}`
+        node.cost.textContent = result.duration ? `${result.duration} ms` : '-'
+        node.detail.textContent = result.detail || '-'
+        node.detail.className = `cell-detail${result.status === 'fail' ? ' is-fail' : ''}${
+          result.status === 'skip' ? ' is-skip' : ''
+        }`
+        if (result.trace) {
+          node.trace.textContent =
+            `请求：${result.trace.request.method} ${result.trace.request.url}\n` +
+            (result.trace.request.body
+              ? `请求体：${JSON.stringify(result.trace.request.body, null, 2)}\n`
+              : '') +
+            `\n响应（HTTP ${result.trace.response.http_status}）：\n` +
+            JSON.stringify(result.trace.response.body, null, 2)
+        }
+      }
+
+      function updateStats(note) {
+        const total = results.length
+        const pass = results.filter((item) => item.status === 'pass').length
+        const fail = results.filter((item) => item.status === 'fail').length
+        const skip = results.filter((item) => item.status === 'skip').length
+        const done = pass + fail + skip
+        $('statTotal').textContent = total
+        $('statPass').textContent = pass
+        $('statFail').textContent = fail
+        $('statSkip').textContent = skip
+        $('progressBar').style.width = total ? `${(done / total) * 100}%` : '0'
+        if (note) {
+          $('statsNote').textContent = note
+          return
+        }
+        $('statsNote').textContent = done
+          ? `已执行 ${done}/${total}${done === total ? (fail ? ' · 存在失败用例' : ' · 全部通过') : ''}`
+          : '尚未开始'
+      }
+
+      function setAuth(ok, text) {
+        const badge = $('authBadge')
+        badge.className = `badge ${ok ? 'badge--ok' : 'badge--off'}`
+        badge.textContent = ok ? `已登录${text ? '：' + text : ''}` : '未登录'
+      }
+
+      async function checkAuth() {
+        try {
+          const r = await http('GET', '/user/info')
+          const ok = r.status === 200 && r.json?.status === 0
+          setAuth(ok, r.json?.data?.username)
+        } catch (err) {
+          setAuth(false)
+        }
+      }
+
+      async function login() {
+        const username = $('username').value.trim()
+        const password = $('password').value
+        if (!username || !password) {
+          setAuth(false)
+          return
+        }
+        try {
+          const r = await http('POST', '/auth/login', { body: { username, password } })
+          if (r.status === 200 && r.json?.status === 0) {
+            setAuth(true, r.json.data?.username)
+          } else {
+            setAuth(false)
+          }
+        } catch (err) {
+          setAuth(false)
+        }
+      }
+
+      async function runAll() {
+        if (running) return
+        running = true
+        $('runBtn').disabled = true
+        ctx.sessionId = ''
+        ctx.imageId = ''
+        ctx.sessionDeleted = false
+        results.forEach((item, index) => {
+          results[index] = { status: 'pending', detail: '', duration: 0, trace: null }
+          renderRow(index)
+        })
+        updateStats('准备执行…')
+
+        const withGen = $('withGen').checked
+        for (let i = 0; i < CASES.length; i += 1) {
+          const item = CASES[i]
+          const startedAt = performance.now()
+          results[i] = { status: 'running', detail: '执行中…', duration: 0, trace: results[i].trace }
+          renderRow(i)
+          try {
+            if (item.needGen && !withGen) throw new Skip('已关闭真实出图，跳过该用例')
+            const detail = await item.run()
+            results[i] = {
+              status: 'pass',
+              detail,
+              duration: Math.round(performance.now() - startedAt),
+              trace: ctx.last
+            }
+          } catch (err) {
+            const status = err instanceof Skip ? 'skip' : 'fail'
+            results[i] = {
+              status,
+              detail: err?.message || String(err),
+              duration: Math.round(performance.now() - startedAt),
+              trace: ctx.last
+            }
+          }
+          renderRow(i)
+          updateStats()
+        }
+
+        // 兜底清理：用例中途失败时也把测试会话删掉，避免脏数据
+        let note = '全部用例执行结束'
+        if (ctx.sessionId && !ctx.sessionDeleted) {
+          try {
+            await http('DELETE', `/sessions/${ctx.sessionId}`)
+            ctx.sessionDeleted = true
+            note += ' · 测试会话已清理'
+          } catch (err) {
+            note += ' · 测试会话清理失败，请手动删除'
+          }
+        }
+        updateStats(note)
+        running = false
+        $('runBtn').disabled = false
+      }
+
+      $('loginBtn').addEventListener('click', login)
+      $('password').addEventListener('keyup', (event) => {
+        if (event.key === 'Enter') login()
+      })
+      $('runBtn').addEventListener('click', runAll)
+
+      buildRows()
+      updateStats()
+      checkAuth()
+    </script>
+  </body>
+</html>
