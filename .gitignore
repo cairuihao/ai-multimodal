@@ -28,7 +28,6 @@ ai-multimodal.code-workspace
 # ===== 编辑器/工具生成的分享包 =====
 .trae-html-share-packages/
 
-# ===== 按本次要求排除：提示词库与后端面试文档（前端「全栈知识总结」保留） =====
-ai_multimodal_backend/prompts-lib/
+# ===== 按本次要求排除：后端面试文档（前端「全栈知识总结」保留） =====
 ai_multimodal_backend/docs/
 ai_multimodal_backend/tmp-test-collect.mjs
